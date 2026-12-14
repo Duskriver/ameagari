@@ -1,0 +1,17 @@
+{
+  "name": "ameagari",
+  "version": "1.0.0",
+  "description": "Three.js • 雨上がり",
+  "scripts": {
+    "test": "node check.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base ./ && node package.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "playwright": "^1.66.0",
+    "three": "^0.180.0",
+    "vite": "^7.3.8"
+  },
+  "private": true
+}

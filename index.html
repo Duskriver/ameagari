@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="icon" href="data:,"><title>雨上がり ｜ 暮色小巷</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#fff;overflow:hidden;touch-action:none;font:13px system-ui,sans-serif}
+canvas{display:block;cursor:grab;touch-action:none;width:100vw;height:100dvh}canvas:active{cursor:grabbing}
+#boot{position:fixed;inset:0;display:grid;place-content:center;text-align:center;transition:opacity .8s;background:radial-gradient(ellipse at 50% 80%,#50313a,#151927 65%);pointer-events:none}
+h1{font:400 31px "Songti SC",serif;letter-spacing:.27em;margin:0 0 22px}#status{letter-spacing:.22em;color:#efded2;font-size:12px}
+#tip{position:fixed;left:50%;bottom:5vh;transform:translateX(-50%);padding:10px 16px;color:#fffcf5e6;background:#11151c94;backdrop-filter:blur(8px);border:1px solid #ffffff20;white-space:nowrap;pointer-events:none;border-radius:20px;letter-spacing:.04em;transition:opacity .6s;opacity:0}
+#stick{display:none;pointer-events:none;position:fixed;width:96px;height:96px;margin:-48px;border:1px solid #fff6;border-radius:50%;background:#18212e40}
+#stick i{display:block;width:36px;height:36px;margin:29px;background:#fffa;border-radius:50%}
+</style></head>
+<body>
+<div id="boot"><h1>雨上がり</h1><div id="status">正在布置街巷…</div></div>
+<div id="tip"></div><div id="stick"><i></i></div>
+<script type="module" src="/main.js"></script>
+</body></html>
