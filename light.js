@@ -99,9 +99,29 @@ export function lighting(ctx,renderer,skyImage){
     fragmentShader:`varying vec3 dir; uniform sampler2D clouds;
       void main(){
         vec3 d=normalize(dir);
-        float a=atan(d.x,-d.z),el=asin(d.y);
-        float u=0.565+asin(sin(a))*.405;
-        vec3 c=texture2D(clouds,vec2(clamp(u,.001,.999),clamp(el*1.34-.024,.005,.999))).rgb;
+        float el=asin(clamp(d.y,-1.,1.));
+        float radius2=dot(d.xz,d.xz);
+        float a=radius2>1e-8?atan(d.x,-d.z):0.;
+
+        // Three overlapping spans close the circle. Blend both sides of the
+        // non-tileable photograph instead of stretching its outermost columns.
+        const float scaleU=.405;
+        const float span=6.28318530718*scaleU/3.;
+        float u=mod(.565+a*scaleU,span);
+        float blend=smoothstep(0.,1.-span,u);
+        // Keep the sunset framing. Vary the height away from the street axis
+        // and ease into the clear upper sky without dragging the last row up.
+        float side=1.-smoothstep(.25,.84,-d.z);
+        float v=el*(1.34+side*(.12+.14*d.x))-.024;
+
+        // Differentiate the continuous longitude, not the wrap discontinuity.
+        vec2 gradA=vec2(-d.z,d.x)*scaleU/max(radius2,1e-6);
+        vec2 dx=vec2(dot(gradA,dFdx(d.xz)),dFdx(v));
+        vec2 dy=vec2(dot(gradA,dFdy(d.xz)),dFdy(v));
+        vec3 c=textureGrad(clouds,vec2(u,v),dx,dy).rgb;
+        if(blend<1.) c=mix(textureGrad(clouds,vec2(u+span,v),dx,dy).rgb,c,blend);
+        c=mix(c,vec3(.003,.022,.135),smoothstep(.74,.99,v));
+        c=mix(vec3(.62,.22,.16),c,smoothstep(-.024,.05,v));
         c*=mix(vec3(.62,.93,1.35),vec3(1.12,.93,.97),smoothstep(.2,1.,-d.z));
         c+=vec3(.009,.028,.105)*smoothstep(.03,.6,el);
         c+=vec3(3.5,1.05,.15)*exp(-8.*length(d-vec3(-.08,.043,-.995)));
