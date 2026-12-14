@@ -42,19 +42,38 @@ export function film(renderer,scene,camera){
     }`,{src:soft.texture,prev:null,dt:0})
   const finish=shader(`
     uniform sampler2D src,depthMap,bloom,narrow,exposure;
-    uniform float clock;uniform vec2 scale;
-    float depth(vec2 uv){return .06/(1.-texture2D(depthMap,uv).x*.9998);}
-    vec3 point(vec2 uv){return vec3((uv*2.-1.)*scale,-1.)*depth(uv);}
+    uniform float clock;uniform vec2 scale,clipPlanes;
+    // Reconstruct the ray through the centre of the texel that supplied Z.
+    vec3 point(ivec2 pixel,vec2 px){
+      float raw=texelFetch(depthMap,pixel,0).r;
+      float depth=clipPlanes.x/mix(1.,clipPlanes.x/clipPlanes.y,raw);
+      vec2 uv=(vec2(pixel)+.5)*px;
+      return vec3((uv*2.-1.)*scale,-1.)*depth;
+    }
     float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
     float ao(vec2 uv,vec2 px,float rand){
-      vec3 p=point(uv);
-      vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+      ivec2 size=textureSize(depthMap,0);
+      ivec2 pixel=ivec2(uv*vec2(size));
+      if(any(lessThan(pixel,ivec2(1)))||any(greaterThanEqual(pixel,size-1)))return 1.;
+      vec3 p=point(pixel,px);
       if(p.z < -40.)return 1.;
+      // Screen derivatives after lens distortion can reuse or skip a depth
+      // texel. Use one-texel differences and avoid crossing silhouettes.
+      vec3 left=p-point(pixel-ivec2(1,0),px);
+      vec3 right=point(pixel+ivec2(1,0),px)-p;
+      vec3 down=p-point(pixel-ivec2(0,1),px);
+      vec3 up=point(pixel+ivec2(0,1),px)-p;
+      vec3 dx=abs(left.z)<abs(right.z)?left:right;
+      vec3 dy=abs(down.z)<abs(up.z)?down:up;
+      vec3 n=normalize(cross(dx,dy));
+      vec2 radius=min(.105,-.21/p.z)*vec2(size)/scale;
       float occ=0.;
       for(int i=0;i<12;i++){
         float a=float(i)*2.4+rand*6.283;
         vec2 off=vec2(cos(a),sin(a))*(.12+float(i))*.083;
-        vec3 d=point(uv+off*min(.105,-.21/p.z)/scale)-p;
+        ivec2 samplePixel=pixel+ivec2(round(off*radius));
+        if(any(lessThan(samplePixel,ivec2(0)))||any(greaterThanEqual(samplePixel,size)))continue;
+        vec3 d=point(samplePixel,px)-p;
         float r=length(d);
         occ+=max(0.,(dot(n,d)-.0011)/(r+.0005)-.09)*(1.-smoothstep(.02,.53,r));
       }
@@ -85,7 +104,7 @@ export function film(renderer,scene,camera){
       col=col*vec3(.968,.991,1.024)+vec3(.011,.014,.026);
       float grain=hash(gl_FragCoord.xy+fract(clock)*207.)-.5;
       gl_FragColor=vec4(col+grain*.031,1.);
-    }`,{src:src.texture,depthMap:src.depthTexture,bloom:soft.texture,narrow:small.texture,exposure:null,clock:0,scale:new T.Vector2()})
+    }`,{src:src.texture,depthMap:src.depthTexture,bloom:soft.texture,narrow:small.texture,exposure:null,clock:0,scale:new T.Vector2(),clipPlanes:new T.Vector2(camera.near,camera.far)})
   function pass(m,t){quad.material=m;renderer.setRenderTarget(t);renderer.render(quad,camera2d)}
   return {
     resize(w,h){
