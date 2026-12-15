@@ -1,5 +1,5 @@
 import * as T from 'three'
-export function walk(camera,center,canvas){
+export function walk(camera,center,canvas,signal,label){
   let x,z,yaw,pitch,heading,elevation,phase=0,amount=0,vx=0,vz=0,automatic=false
   const keys=new Set(),stick=document.querySelector('#stick'),tip=document.querySelector('#tip')
   function reset(){z=5.22;x=center(z)-.38;heading=yaw=.068;elevation=pitch=.055;automatic=false;vx=vz=0}
@@ -7,20 +7,22 @@ export function walk(camera,center,canvas){
   const clip=T.MathUtils.clamp
   const touch=navigator.maxTouchPoints>0
   let timeout
-  function help(){
+  signal.addEventListener('abort',()=>{clearTimeout(timeout);stick.style.display='none'})
+  function help(detail=false){
     tip.textContent=touch?'左侧滑动行走　右侧拖动环顾':'WASD 行走　·　拖动环顾　·　空格漫步　·　R 复位　·　H 帮助'
+    if(detail)tip.textContent+='　·　'+label
     tip.style.opacity=1;clearTimeout(timeout);timeout=setTimeout(()=>tip.style.opacity=0,4400)
   }
   window.addEventListener('keydown',e=>{
     if(e.repeat)return
     keys.add(e.code)
     if(e.code==='KeyR')reset()
-    if(e.code==='KeyH')help()
+    if(e.code==='KeyH')help(true)
     if(e.code==='Space')automatic=!automatic
     if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown'].includes(e.code))automatic=false
-  })
-  addEventListener('keyup',e=>keys.delete(e.code))
-  addEventListener('blur',()=>{keys.clear();dx=dy=0;automatic=false})
+  },{signal})
+  addEventListener('keyup',e=>keys.delete(e.code),{signal})
+  addEventListener('blur',()=>{keys.clear();dx=dy=0;automatic=false},{signal})
   let turn=null,move=null,tx,ty,mx,my,dx=0,dy=0
   canvas.onpointerdown=e=>{
     tip.style.opacity=0;canvas.setPointerCapture(e.pointerId)

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 
 // Measurements are in metres. U runs along the facade, D increases into the lot.
-export function houses({scene,box,cyl,glow,lots,rng,center}) {
+export function houses({scene,box,cyl,glow,lots,rng,center,loader}) {
   const pick = a => a[Math.floor(rng()*a.length)];
-  const loader = new THREE.TextureLoader();
   function tex(name, data=false) {
     const t = loader.load('./assets/hm-'+name+'.jpg');
     if (!data) t.colorSpace = THREE.SRGBColorSpace;

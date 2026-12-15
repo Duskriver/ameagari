@@ -28,16 +28,38 @@ export function drainage({center,box,mat,rng},grain){
   }
 }
 
-// The same planar camera captures buildings, foliage, headlights and the HDR sky.
-// Puddle coverage and aggregate normals control the reflection footprint.
-export function road(ctx,maps){
-  const {scene,lights,center}=ctx
+// Shared by both renderers so the shoreline and artificial light streaks
+// remain in the same places when falling back to WebGL.
+export const roadLightCount=12
+export function prepareRoad({center,lights},maps){
   const g=new T.PlaneGeometry(4.4,120,1,360),a=g.attributes.position
   for(let i=0;i<a.count;i++){
     const z=-a.getY(i)-39
     a.setXYZ(i,a.getX(i)+center(z),-z,0)
   }
-  const N=12
+  for(const t of Object.values(maps)){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4}
+  const sources=Array.from({length:roadLightCount},()=>new T.Vector4())
+  const radiance=sources.map(()=>new T.Vector4(0,0,0,1))
+  return {
+    geometry:g,sources,radiance,
+    update(camera){
+      const list=lights.filter(l=>l.type!=='window'||l.position.y<3.6).sort((a,b)=>b.score*(b.type==='car'?80:1)-a.score*(a.type==='car'?80:1))
+      for(let i=0;i<Math.min(roadLightCount,list.length);i++){
+        const {position:p,color:c,power:f,range:r,type}=list[i]
+        const front=type==='car'?T.MathUtils.smoothstep(camera.position.z-p.z,0,2):1
+        sources[i].set(p.x,p.y,p.z,(type==='car'?4.8:type==='lamp'?1.65:.42)*front)
+        radiance[i].set(c.r*f,c.g*f,c.b*f,r)
+      }
+    }
+  }
+}
+
+// The same planar camera captures buildings, foliage, headlights and the HDR sky.
+// Puddle coverage and aggregate normals control the reflection footprint.
+export function road(ctx,maps){
+  const {scene}=ctx
+  const {geometry:g,sources,radiance,update}=prepareRoad(ctx,maps)
+  const N=roadLightCount
   const road=new Reflector(g,{multisample:0,textureWidth:960,textureHeight:540,clipBias:.00005,shader:{
     uniforms:{tDiffuse:{},color:{},textureMatrix:{},albedoMap:{},detailMap:{},roughMap:{},sources:{},radiance:{}},
     vertexShader:`
@@ -116,20 +138,11 @@ export function road(ctx,maps){
   road.rotation.x=-Math.PI*.5
   const u=road.material.uniforms
   u.albedoMap.value=maps.diff;u.detailMap.value=maps.nor_gl;u.roughMap.value=maps.rough
-  for(const t of Object.values(maps)){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4}
-  u.sources.value=Array.from({length:N},()=>new T.Vector4())
-  u.radiance.value=u.sources.value.map(()=>new T.Vector4(0,0,0,1))
+  u.sources.value=sources
+  u.radiance.value=radiance
   scene.add(road)
   return {
     resize(w,h){road.getRenderTarget().setSize(Math.ceil(w*.66),Math.ceil(h*.66))},
-    update(camera){
-      const list=lights.filter(l=>l.type!=='window'||l.position.y<3.6).sort((a,b)=>b.score*(b.type==='car'?80:1)-a.score*(a.type==='car'?80:1))
-      for(let i=0;i<Math.min(N,list.length);i++){
-        const {position:p,color:c,power:f,range:r,type}=list[i]
-        const front=type==='car'?T.MathUtils.smoothstep(camera.position.z-p.z,0,2):1
-        u.sources.value[i].set(p.x,p.y,p.z,(type==='car'?4.8:type==='lamp'?1.65:.42)*front)
-        u.radiance.value[i].set(c.r*f,c.g*f,c.b*f,r)
-      }
-    }
+    update
   }
 }

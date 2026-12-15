@@ -39,20 +39,34 @@ export function makeWorld(scene) {
 }
 
 // Bake static transforms and group compatible draws, keeping street sections cullable.
-export function batch(scene) {
+export function batch(scene,instances) {
   scene.updateMatrixWorld()
-  const groups=new Map(), drop=[]
+  const groups=new Map(), drop=[],boxes=new Map()
   scene.traverse(o=>{
     if(!o.isMesh||o.isInstancedMesh||o.userData.batched||!o.visible)return
     const m=o.material,g=o.geometry
     if(!m||m.transparent||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial)||!g.attributes.normal||o.children.length)return
     const tinted=!m.userData.probe && !m.vertexColors && !m.map && !m.alphaMap && !m.normalMap && !m.bumpMap && !m.roughnessMap && !m.envMap && !m.emissive?.getHex() && !m.isMeshPhysicalMaterial
-    const key=(tinted?[m.type,m.side,Math.round((m.roughness??0)*10),Math.round((m.metalness??0)*10),m.fog,m.polygonOffset,m.depthWrite].join(':'):m.uuid)+'/'+Math.round(o.matrixWorld.elements[14]/28)
+    const key=(tinted?[m.type,m.side,Math.round((m.roughness??0)*10),Math.round((m.metalness??0)*10),m.fog,m.polygonOffset,m.depthWrite].join(':'):m.uuid)
+    if(instances&&tinted&&m.isMeshStandardMaterial&&g.type==='BoxGeometry'&&o.matrixWorld.determinant()>0){
+      if(!boxes.has(key))boxes.set(key,[])
+      boxes.get(key).push(o)
+      drop.push(o)
+      return
+    }
+    collect(o,key,tinted);drop.push(o)
+  })
+  for(const [key,items] of boxes){
+    if(items.length>=128)instances.push(items)
+    else for(const o of items)collect(o,key,true)
+  }
+  function collect(o,materialKey,tinted){
+    const m=o.material,g=o.geometry,key=materialKey+'/'+Math.round(o.matrixWorld.elements[14]/28)
     if(!groups.has(key))groups.set(key,{m,tinted,items:[],nv:0,ni:0})
     const row=groups.get(key)
     row.nv+=g.attributes.position.count;row.ni+=g.index?.count??g.attributes.position.count
-    row.items.push(o);drop.push(o)
-  })
+    row.items.push(o)
+  }
   for(const o of drop)o.removeFromParent()
   const v=new T.Vector3(),normal=new T.Matrix3()
   for(const {m,tinted,items,nv,ni} of groups.values()){

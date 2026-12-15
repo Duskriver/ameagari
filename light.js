@@ -2,9 +2,9 @@ import * as T from 'three'
 
 // Radiance volume in 50 cm cells. Trace short diffuse rays to lit secondary
 // surfaces and the sky, and trilinearly sample this field in the PBR shader.
-export function bakeGI({scene,lights}){
+export function voxelize({scene,lights}){
   const X=48,Y=23,Z=248,N=X*Y*Z
-  const solid=new Uint8Array(N),albedo=new Float32Array(3*N),flux=new Float32Array(3*N),field=new Float32Array(4*N)
+  const solid=new Uint8Array(N),albedo=new Float32Array(3*N),flux=new Float32Array(3*N)
   const idx=(x,y,z)=>x+X*(y+Y*z)
   const bounds=new T.Box3()
   scene.updateMatrixWorld()
@@ -37,6 +37,10 @@ export function bakeGI({scene,lights}){
       flux[3*n]+=f*c.r*albedo[3*n];flux[3*n+1]+=f*c.g*albedo[3*n+1];flux[3*n+2]+=f*c.b*albedo[3*n+2]
     }
   }
+  return {solid,albedo,flux,X,Y,Z,N,idx}
+}
+export function bakeGI({solid,albedo,flux,X,Y,Z,N,idx}){
+  const field=new Float32Array(4*N)
   const paths=[]
   for(let i=0;i<32;i++){
     const y=(i+.5)/16-1,r=Math.sqrt(1-y*y),a=i*2.39996,path=[]
@@ -90,8 +94,7 @@ export function applyGI(scene,volume){
   })
 }
 
-export function lighting(ctx,renderer,skyImage){
-  const {scene,lights}=ctx
+function glSky(skyImage){
   const sky=new T.Mesh(new T.SphereGeometry(230,48,32),new T.ShaderMaterial({
     depthWrite:false,side:T.BackSide,uniforms:{clouds:{value:skyImage}},
     vertexShader:`varying vec3 dir;
@@ -131,13 +134,19 @@ export function lighting(ctx,renderer,skyImage){
       }`
   }))
   sky.frustumCulled=false;sky.renderOrder=-100
+  return sky
+}
+export function lighting(ctx,renderer,skyImage,gpu){
+  const {scene,lights}=ctx
+  const sky=gpu?gpu.sky(skyImage):glSky(skyImage)
   const dome=new T.Scene();dome.add(sky)
-  const pmrem=new T.PMREMGenerator(renderer)
+  const pmrem=new (gpu?.PMREMGenerator??T.PMREMGenerator)(renderer)
   const env=pmrem.fromScene(dome,.04,.1,400,{size:128})
   pmrem.dispose();scene.environment=env.texture;scene.environmentIntensity=.34
   scene.add(sky)
   scene.fog=new T.FogExp2(0x8586a4,.0122)
-  scene.add(new T.HemisphereLight(0x90b7ff,0x8391b0,1.12))
+  const hemi=new T.HemisphereLight(0x90b7ff,0x8391b0,1.12)
+  scene.add(hemi)
   const sun=new T.DirectionalLight(0xffc184,1.15)
   sun.position.set(-8,15,-63);sun.target.position.set(0,0,-24)
   sun.castShadow=true
@@ -145,7 +154,7 @@ export function lighting(ctx,renderer,skyImage){
   sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.042;sun.shadow.bias=-.00016
   scene.add(sun,sun.target)
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
-  renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
+  if(!gpu){renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true}
   // Streetlamp shades and foliage cast local shadows into the alley.
   for(const l of lights){
     if(l.type==='lamp'&&[-3,-14].includes(l.position.z)){
@@ -163,8 +172,14 @@ export function lighting(ctx,renderer,skyImage){
       scene.add(beam,beam.target)
     }
   }
+  if(gpu) for(const light of scene.children){
+    if(light.isLight && light.castShadow){
+      light.shadow.autoUpdate=false;light.shadow.needsUpdate=true
+    }
+  }
   const pool=Array.from({length:10},()=>{const l=new T.PointLight();scene.add(l);return l})
-  return camera=>{
+  return (camera,daylight=1)=>{
+    hemi.intensity=1.12*daylight;sun.intensity=1.15*daylight
     for(const l of lights)l.score=l.power/(4+l.position.distanceToSquared(camera.position))
     lights.sort((a,b)=>b.score-a.score)
     pool.forEach((p,i)=>{
@@ -206,17 +221,17 @@ export function halos({scene,lights}){
 
 // Two local HDR reflection probes for the windscreen and the convex street mirror.
 // Geometry and lighting are static, so these only need to be captured at load time.
-export function captureProbes({scene,center},renderer,updateLights){
+export function captureProbes({scene,center},renderer,updateLights,gpu){
   for(const [key,x,y,z,near,intensity] of [
-    ['car',center(-31)-.55,1.34,-30.06,1.08,2.8],
+    ['car',center(-31)-.55,1.34,-30.06,1.08,4.2],
     ['corner',center(-8)+2.22,2.62,-7.89,.44,1.8]
   ]){
-    const target=new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType})
+    const target=new (gpu?.CubeRenderTarget??T.WebGLCubeRenderTarget)(128,{type:T.HalfFloatType})
     const probe=new T.CubeCamera(near,300,target)
     probe.position.set(x,y,z)
     updateLights(probe)
     probe.update(renderer,scene)
-    const filter=new T.PMREMGenerator(renderer)
+    const filter=new (gpu?.PMREMGenerator??T.PMREMGenerator)(renderer)
     const env=filter.fromCubemap(target.texture)
     scene.traverse(o=>{
       if(o.material?.userData?.probe===key){
